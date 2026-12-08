@@ -121,7 +121,14 @@
 
       <!-- EXIF -->
       <div id="tab-exif" class="panel">
+        <div class="exif-search">
+          <input id="tag-filter" type="search" spellcheck="false"
+                 placeholder="Rechercher dans les EXIF : nom, valeur ou groupe (ex. iso, canon, gps lat)…  Ctrl+F">
+          <span id="tag-count" class="muted"></span>
+        </div>
         <div id="exif-active" class="muted">Cliquez sur une photo pour afficher ses métadonnées.</div>
+        <details id="exif-edit" open>
+        <summary>Modifier</summary>
         <form id="common-form" class="form">
           <label>Titre <input name="title"></label>
           <label>Description <textarea name="description" rows="2"></textarea></label>
@@ -140,9 +147,7 @@
           <input id="tag-value" placeholder="Valeur (vide = supprimer)">
           <button id="btn-tag-write">Écrire</button>
         </div>
-        <div class="row">
-          <input id="tag-filter" type="search" placeholder="Filtrer les tags…">
-        </div>
+        </details>
         <div id="exif-groups"></div>
       </div>
 

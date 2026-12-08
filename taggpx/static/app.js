@@ -416,31 +416,92 @@ async function setActive(path) {
   } catch (e) { log("Lecture EXIF : " + e.message, "err"); }
 }
 
+// ------------------------------------------------------------------ recherche dans les EXIF
+// insensible à la casse et aux accents ; plusieurs mots = tous présents (nom, valeur ou groupe)
+const fold = (c) => c.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+function searchTerms() {
+  return fold($("#tag-filter").value).split(/\s+/).filter(Boolean);
+}
+
+// surligne les termes dans le texte (en gardant le texte d'origine, accents compris)
+function highlight(text, terms) {
+  text = String(text ?? "");
+  if (!terms.length) return esc(text);
+  let norm = "";
+  const idx = [];  // position dans norm -> position dans text
+  for (let i = 0; i < text.length; i++) {
+    const f = fold(text[i]);
+    for (const ch of f) { norm += ch; idx.push(i); }
+  }
+  const marks = new Array(text.length).fill(false);
+  for (const t of terms) {
+    let from = 0, at;
+    while ((at = norm.indexOf(t, from)) !== -1) {
+      for (let k = at; k < at + t.length; k++) marks[idx[k]] = true;
+      from = at + t.length;
+    }
+  }
+  let out = "", open = false;
+  for (let i = 0; i < text.length; i++) {
+    if (marks[i] !== open) { out += marks[i] ? "<mark>" : "</mark>"; open = marks[i]; }
+    out += esc(text[i]);
+  }
+  return out + (open ? "</mark>" : "");
+}
+
 function renderMeta() {
   const box = $("#exif-groups");
   const meta = state.activeMeta;
-  if (!meta) { box.innerHTML = ""; return; }
-  const filter = $("#tag-filter").value.trim().toLowerCase();
+  const count = $("#tag-count");
+  if (!meta) { box.innerHTML = ""; count.textContent = ""; return; }
+  const terms = searchTerms();
   const sections = [["", meta.groups]];
   if (meta.sidecar) sections.push(["sidecar .xmp · ", meta.sidecar.groups]);
-  let html = "";
+  let html = "", total = 0, found = 0;
   for (const [prefix, groups] of sections) {
     for (const [g, tags] of Object.entries(groups)) {
-      const rows = Object.entries(tags).filter(([k, v]) =>
-        !filter || k.toLowerCase().includes(filter) || String(v).toLowerCase().includes(filter) || g.toLowerCase().includes(filter));
+      const gName = prefix + g;
+      const rows = [];
+      for (const [k, v] of Object.entries(tags)) {
+        total++;
+        const val = Array.isArray(v) ? v.join(", ") : String(v);
+        const hay = fold(`${gName} ${k} ${val}`);
+        if (terms.every((t) => hay.includes(t))) rows.push([k, val]);
+      }
       if (!rows.length) continue;
-      const open = filter || /^(GPS|IFD0|ExifIFD|XMP|IPTC|Composite)/.test(g) ? " open" : "";
-      html += `<details${open}><summary>${esc(prefix + g)} <span class="muted">(${rows.length})</span></summary><table>` +
-        rows.map(([k, v]) => `<tr><td data-tag="${esc(g + ":" + k)}" data-value="${esc(Array.isArray(v) ? v.join(", ") : v)}">${esc(k)}</td><td>${esc(Array.isArray(v) ? v.join(", ") : v)}</td></tr>`).join("") +
+      found += rows.length;
+      const open = terms.length || /^(GPS|IFD0|ExifIFD|XMP|IPTC|Composite)/.test(g) ? " open" : "";
+      html += `<details${open}><summary>${highlight(gName, terms)} <span class="muted">(${rows.length})</span></summary><table>` +
+        rows.map(([k, val]) => `<tr><td data-tag="${esc(g + ":" + k)}" data-value="${esc(val)}" title="Cliquer pour modifier ce tag">${highlight(k, terms)}</td><td>${highlight(val, terms)}</td></tr>`).join("") +
         `</table></details>`;
     }
   }
-  box.innerHTML = html || "<p class='muted'>Aucun tag.</p>";
+  count.textContent = terms.length ? `${found} / ${total} tags` : `${total} tags`;
+  box.innerHTML = html || `<p class='muted'>${terms.length ? "Aucun tag ne correspond." : "Aucun tag."}</p>`;
 }
 $("#tag-filter").addEventListener("input", renderMeta);
+$("#tag-filter").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.target.value = ""; renderMeta(); }
+  if (e.key === "Enter") {  // Entrée : ouvre l'éditeur sur le premier résultat
+    const td = $("#exif-groups td[data-tag]");
+    if (td) td.click();
+  }
+});
+
+// Ctrl+F : ouvre l'onglet EXIF et place le curseur dans la recherche
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === "f") {
+    e.preventDefault();
+    $$(".tabs button").find((b) => b.dataset.tab === "tab-exif").click();
+    $("#tag-filter").focus();
+    $("#tag-filter").select();
+  }
+});
 $("#exif-groups").addEventListener("click", (e) => {
   const td = e.target.closest("td[data-tag]");
   if (!td) return;
+  $("#exif-edit").open = true;
   $("#tag-name").value = td.dataset.tag;
   $("#tag-value").value = td.dataset.value;
   $("#tag-value").focus();

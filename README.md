@@ -30,6 +30,7 @@ python3 -m venv .venv
 
 Sélection : clic, Ctrl+clic, Maj+clic, Ctrl+A. Double-clic : aperçu en grand. Clic droit : menu de la photo.
 Ctrl+C / Ctrl+V : copier la position de la photo active / la coller sur la sélection.
+Ctrl+F : rechercher dans les EXIF de la photo active (nom, valeur ou groupe, sans tenir compte des accents).
 Ctrl+C dans le terminal arrête l'application (les écritures en cours ont 3 s pour se terminer).
 
 ## Tests
