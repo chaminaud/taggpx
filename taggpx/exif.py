@@ -1,0 +1,359 @@
+"""Lecture / écriture des métadonnées via ExifTool (processus persistant)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import threading
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+import exiftool
+
+EXIFTOOL_BIN = os.environ.get("TAGGPX_EXIFTOOL", "exiftool")
+
+XMP_SIDECAR_TEMPLATE = (
+    "<?xpacket begin='﻿' id='W5M0MpCehiHzreSzNTczkc9d'?>\n"
+    "<x:xmpmeta xmlns:x='adobe:ns:meta/'>\n"
+    "<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\n"
+    "</rdf:RDF>\n"
+    "</x:xmpmeta>\n"
+    "<?xpacket end='w'?>\n"
+)
+
+# Champs de localisation : clé logique -> tags écrits
+LOCATION_TAGS = {
+    "city": ["XMP-photoshop:City", "IPTC:City"],
+    "state": ["XMP-photoshop:State", "IPTC:Province-State"],
+    "country": ["XMP-photoshop:Country", "IPTC:Country-PrimaryLocationName"],
+    "country_code": ["XMP-iptcCore:CountryCode", "IPTC:Country-PrimaryLocationCode"],
+    "sublocation": ["XMP-iptcCore:Location", "IPTC:Sub-location"],
+}
+
+# Tags lus pour retrouver la localisation (ordre de préférence)
+LOCATION_READ = {
+    "city": ["XMP-photoshop:City", "IPTC:City"],
+    "state": ["XMP-photoshop:State", "IPTC:Province-State"],
+    "country": ["XMP-photoshop:Country", "IPTC:Country-PrimaryLocationName"],
+    "country_code": ["XMP-iptcCore:CountryCode", "IPTC:Country-PrimaryLocationCode"],
+    "sublocation": ["XMP-iptcCore:Location", "IPTC:Sub-location"],
+}
+
+
+class ExifError(RuntimeError):
+    pass
+
+
+@dataclass
+class WriteResult:
+    path: str
+    ok: bool
+    message: str = ""
+
+    def as_dict(self) -> dict:
+        return {"path": self.path, "ok": self.ok, "message": self.message}
+
+
+def exiftool_available() -> bool:
+    return shutil.which(EXIFTOOL_BIN) is not None or Path(EXIFTOOL_BIN).is_file()
+
+
+class ExifTool:
+    """Enveloppe thread-safe autour d'un processus exiftool -stay_open."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._et: exiftool.ExifTool | None = None
+
+    def _ensure(self) -> exiftool.ExifTool:
+        if self._et is None or not self._et.running:
+            if not exiftool_available():
+                raise ExifError(
+                    "ExifTool introuvable. Installez-le (ex. 'sudo dnf install perl-Image-ExifTool') "
+                    "ou définissez TAGGPX_EXIFTOOL."
+                )
+            self._et = exiftool.ExifTool(executable=EXIFTOOL_BIN, common_args=["-charset", "filename=utf8"])
+            self._et.run()
+        return self._et
+
+    def run(self, *args: str) -> tuple[int, str, str]:
+        with self._lock:
+            et = self._ensure()
+            out = et.execute(*args)
+            return et.last_status, out, et.last_stderr
+
+    def json(self, *args: str) -> list[dict]:
+        status, out, err = self.run("-j", *args)
+        if not out.strip():
+            if status != 0:
+                raise ExifError(err.strip() or "Erreur ExifTool")
+            return []
+        return json.loads(out)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._et is not None and self._et.running:
+                self._et.terminate()
+            self._et = None
+
+
+ET = ExifTool()
+
+
+# ---------------------------------------------------------------- lecture
+
+LIST_TAGS = [
+    "-FileType",
+    "-DateTimeOriginal",
+    "-CreateDate",
+    "-OffsetTimeOriginal",
+    "-Composite:GPSLatitude",
+    "-Composite:GPSLongitude",
+    "-Composite:GPSAltitude",
+    "-XMP-exif:GPSLatitude",
+    "-XMP-exif:GPSLongitude",
+    "-XMP-exif:GPSAltitude",
+    "-Orientation",
+    "-XMP-photoshop:City",
+    "-XMP-photoshop:Country",
+    "-IPTC:City",
+    "-IPTC:Country-PrimaryLocationName",
+]
+
+
+def _num(v):
+    if v is None or v == "":
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _summary(d: dict) -> dict:
+    lat = _num(d.get("Composite:GPSLatitude", d.get("XMP-exif:GPSLatitude")))
+    lon = _num(d.get("Composite:GPSLongitude", d.get("XMP-exif:GPSLongitude")))
+    alt = _num(d.get("Composite:GPSAltitude", d.get("XMP-exif:GPSAltitude")))
+    dt = d.get("DateTimeOriginal") or d.get("CreateDate")
+    return {
+        "file_type": d.get("FileType"),
+        "datetime": str(dt) if dt else None,
+        "offset": d.get("OffsetTimeOriginal"),
+        "lat": lat,
+        "lon": lon,
+        "alt": alt,
+        "has_gps": lat is not None and lon is not None,
+        "city": d.get("XMP-photoshop:City") or d.get("IPTC:City"),
+        "country": d.get("XMP-photoshop:Country") or d.get("IPTC:Country-PrimaryLocationName"),
+    }
+
+
+def read_summaries(paths: list[str]) -> dict[str, dict]:
+    """Infos utiles à la liste (date, GPS…) pour plusieurs fichiers en un appel."""
+    if not paths:
+        return {}
+    data = ET.json("-n", "-G1", "-a", "-fast2", "-api", "LargeFileSupport=1", *LIST_TAGS, *paths)
+    out: dict[str, dict] = {}
+    for d in data:
+        # -G1 préfixe certains tags (FileType -> File:FileType...) : on normalise
+        flat = {}
+        for k, v in d.items():
+            if k == "SourceFile":
+                continue
+            group, _, name = k.rpartition(":")
+            if group in ("Composite", "XMP-exif", "XMP-photoshop", "IPTC"):
+                flat[k] = v
+            flat.setdefault(name, v)
+        out[os.path.abspath(d["SourceFile"])] = _summary(flat)
+    return out
+
+
+def read_all(path: str) -> dict[str, dict]:
+    """Toutes les métadonnées, groupées par famille (-G1)."""
+    data = ET.json("-G1", "-a", "-s", "-api", "LargeFileSupport=1", path)
+    if not data:
+        raise ExifError("Aucune métadonnée lue")
+    groups: dict[str, dict] = {}
+    for k, v in data[0].items():
+        if k == "SourceFile":
+            continue
+        group, _, name = k.rpartition(":")
+        groups.setdefault(group or "Other", {})[name] = v
+    return groups
+
+
+def read_gps_and_location(path: str) -> dict:
+    """Position GPS (décimale signée) et localisation d'une photo de référence."""
+    tags = ["-Composite:GPSLatitude", "-Composite:GPSLongitude", "-Composite:GPSAltitude",
+            "-XMP-exif:GPSLatitude", "-XMP-exif:GPSLongitude", "-XMP-exif:GPSAltitude",
+            "-GPSImgDirection"]
+    for names in LOCATION_READ.values():
+        tags += [f"-{n}" for n in names]
+    files = [path]
+    sc = sidecar_path(path)
+    if sc.exists():
+        files.append(str(sc))
+    data = ET.json("-n", "-G1", "-a", *tags, *files)
+    merged: dict = {}
+    for d in data:
+        for k, v in d.items():
+            merged.setdefault(k, v)
+    lat = _num(merged.get("Composite:GPSLatitude", merged.get("XMP-exif:GPSLatitude")))
+    lon = _num(merged.get("Composite:GPSLongitude", merged.get("XMP-exif:GPSLongitude")))
+    alt = _num(merged.get("Composite:GPSAltitude", merged.get("XMP-exif:GPSAltitude")))
+    direction = None
+    for k, v in merged.items():
+        if k.endswith(":GPSImgDirection"):
+            direction = _num(v)
+    location = {}
+    for key, names in LOCATION_READ.items():
+        for n in names:
+            if merged.get(n):
+                location[key] = str(merged[n])
+                break
+    return {"lat": lat, "lon": lon, "alt": alt, "direction": direction, "location": location}
+
+
+# ---------------------------------------------------------------- écriture
+
+def sidecar_path(path: str | Path) -> Path:
+    p = Path(path)
+    return p.with_suffix(".xmp")
+
+
+def _target(path: str, sidecar: bool) -> tuple[str, bool]:
+    """Fichier réellement écrit (photo ou sidecar .xmp) et s'il vient d'être créé."""
+    if not sidecar:
+        return path, False
+    sc = sidecar_path(path)
+    if not sc.exists():
+        sc.write_text(XMP_SIDECAR_TEMPLATE, encoding="utf-8")
+        return str(sc), True
+    return str(sc), False
+
+
+def _tag_args(tags: dict) -> list[str]:
+    args: list[str] = []
+    for name, value in tags.items():
+        if isinstance(value, (list, tuple)):
+            if not value:
+                args.append(f"-{name}=")
+            for item in value:
+                args.append(f"-{name}={item}")
+        elif value is None:
+            args.append(f"-{name}=")
+        else:
+            args.append(f"-{name}={value}")
+    return args
+
+
+def _write(path: str, args: list[str], backup: bool, sidecar: bool, lenient: bool = False) -> WriteResult:
+    try:
+        target, created = _target(path, sidecar)
+    except OSError as e:
+        return WriteResult(path, False, f"Sidecar impossible : {e}")
+    full = list(args)
+    if not backup or created:
+        full.append("-overwrite_original")
+    if lenient:
+        full.append("-m")
+    full.append(target)
+    try:
+        status, out, err = ET.run(*full)
+    except ExifError as e:
+        return WriteResult(path, False, str(e))
+    msg = " ".join((err.strip() + " " + out.strip()).split())
+    updated = "1 image files updated" in out or "1 image files unchanged" in out
+    ok = status == 0 and updated
+    return WriteResult(path, ok, msg)
+
+
+def write_tags(paths: list[str], tags: dict, backup: bool = True, sidecar: bool = False) -> list[WriteResult]:
+    args = _tag_args(tags)
+    if not args:
+        return [WriteResult(p, True, "Rien à écrire") for p in paths]
+    if any(k.upper().startswith("IPTC") for k in tags):
+        args = ["-IPTC:CodedCharacterSet=UTF8", *args]
+    return [_write(p, args, backup, sidecar) for p in paths]
+
+
+def gps_tags(lat: float, lon: float, alt: float | None = None,
+             time_utc: datetime | None = None, direction: float | None = None) -> dict:
+    """Tags EXIF + XMP pour une position (latitude/longitude décimales signées)."""
+    tags: dict = {
+        "GPSLatitude": f"{abs(lat):.8f}",
+        "GPSLatitudeRef": "N" if lat >= 0 else "S",
+        "GPSLongitude": f"{abs(lon):.8f}",
+        "GPSLongitudeRef": "E" if lon >= 0 else "W",
+        "XMP-exif:GPSLatitude": f"{lat:.8f}",
+        "XMP-exif:GPSLongitude": f"{lon:.8f}",
+        "GPSVersionID": "2.3.0.0",
+        "GPSMapDatum": "WGS-84",
+    }
+    if alt is not None:
+        tags.update({
+            "GPSAltitude": f"{abs(alt):.2f}",
+            "GPSAltitudeRef#": "0" if alt >= 0 else "1",
+            "XMP-exif:GPSAltitude": f"{abs(alt):.2f}",
+            "XMP-exif:GPSAltitudeRef#": "0" if alt >= 0 else "1",
+        })
+    if time_utc is not None:
+        t = time_utc.astimezone(timezone.utc)
+        tags.update({
+            "GPSDateStamp": t.strftime("%Y:%m:%d"),
+            "GPSTimeStamp": t.strftime("%H:%M:%S"),
+            "XMP-exif:GPSDateTime": t.strftime("%Y:%m:%d %H:%M:%SZ"),
+        })
+    if direction is not None:
+        tags.update({
+            "GPSImgDirection": f"{direction:.2f}",
+            "GPSImgDirectionRef": "T",
+            "XMP-exif:GPSImgDirection": f"{direction:.2f}",
+            "XMP-exif:GPSImgDirectionRef": "T",
+        })
+    return tags
+
+
+def location_tags(location: dict) -> dict:
+    tags: dict = {}
+    for key, names in LOCATION_TAGS.items():
+        value = location.get(key)
+        if value is None:
+            continue
+        for n in names:
+            # limites IPTC (City 32, Country 64, Code 3, Sub-location 32...)
+            tags[n] = value
+    if any(n.startswith("IPTC:") for n in tags):
+        tags = {"IPTC:CodedCharacterSet": "UTF8", **tags}
+    return tags
+
+
+def write_gps(path: str, lat: float, lon: float, alt: float | None = None,
+              time_utc: datetime | None = None, direction: float | None = None,
+              location: dict | None = None, backup: bool = True, sidecar: bool = False) -> WriteResult:
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return WriteResult(path, False, "Coordonnées invalides")
+    tags = gps_tags(lat, lon, alt, time_utc, direction)
+    if location:
+        tags.update(location_tags(location))
+    # -m : certains formats n'acceptent pas tous les groupes (ex. pas d'IPTC dans un PNG/XMP)
+    return _write(path, _tag_args(tags), backup, sidecar, lenient=True)
+
+
+def clear_gps(path: str, backup: bool = True, sidecar: bool = False) -> WriteResult:
+    return _write(path, ["-GPS*=", "-XMP-exif:GPS*="], backup, sidecar, lenient=True)
+
+
+def shift_dates(path: str, seconds: int, backup: bool = True, sidecar: bool = False) -> WriteResult:
+    if seconds == 0:
+        return WriteResult(path, True, "Aucun décalage")
+    sign = "+" if seconds > 0 else "-"
+    s = abs(int(seconds))
+    days, rem = divmod(s, 86400)
+    h, rem = divmod(rem, 3600)
+    m, sec = divmod(rem, 60)
+    amount = f"0:0:{days} {h}:{m}:{sec}"
+    args = [f"-AllDates{sign}={amount}", f"-XMP:DateCreated{sign}={amount}"]
+    return _write(path, args, backup, sidecar, lenient=True)

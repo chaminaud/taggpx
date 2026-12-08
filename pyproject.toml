@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "taggpx"
+version = "0.1.0"
+description = "Éditeur EXIF et géotagging de photos (GPX, carte OpenStreetMap, autre photo)"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
+    "pyexiftool>=0.5",
+    "gpxpy",
+    "pillow",
+    "pillow-heif",
+    "httpx",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+taggpx = "taggpx.__main__:main"
+
+[tool.setuptools]
+packages = ["taggpx"]
+
+[tool.setuptools.package-data]
+taggpx = ["static/*"]
