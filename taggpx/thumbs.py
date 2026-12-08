@@ -5,13 +5,12 @@ from __future__ import annotations
 import hashlib
 import io
 import os
-import subprocess
 from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from .exif import EXIFTOOL_BIN
-from .geocode import CACHE_DIR
+from .exif import ET, ExifError
+from .system import cache_dir
 
 try:
     import pillow_heif
@@ -20,7 +19,7 @@ try:
 except Exception:  # pragma: no cover - HEIC facultatif
     pass
 
-THUMB_DIR = CACHE_DIR / "thumbs"
+THUMB_DIR = cache_dir() / "thumbs"
 SIZES = (320, 1280)
 
 PLACEHOLDER = (
@@ -43,19 +42,18 @@ def _embedded_preview(path: str) -> tuple[Image.Image | None, int]:
     """Aperçu JPEG intégré (RAW, vidéos…) + orientation du fichier."""
     orientation = 1
     try:
-        r = subprocess.run([EXIFTOOL_BIN, "-n", "-s3", "-Orientation", path],
-                           capture_output=True, timeout=20)
-        orientation = int(r.stdout.strip() or 1)
-    except (OSError, ValueError, subprocess.SubprocessError):
+        _, out, _ = ET.run("-n", "-s3", "-Orientation", path)
+        orientation = int(out.strip() or 1)
+    except (ExifError, ValueError):
         pass
     for tag in ("-JpgFromRaw", "-PreviewImage", "-OtherImage", "-ThumbnailImage"):
         try:
-            r = subprocess.run([EXIFTOOL_BIN, "-b", tag, path], capture_output=True, timeout=30)
-        except (OSError, subprocess.SubprocessError):
+            _, data, _ = ET.run_bytes("-b", tag, path)
+        except ExifError:
             return None, orientation
-        if r.stdout:
+        if data:
             try:
-                img = Image.open(io.BytesIO(r.stdout))
+                img = Image.open(io.BytesIO(data))
                 img.load()
                 return img, orientation
             except Exception:
@@ -78,9 +76,14 @@ def thumbnail(path: str, size: int = 320) -> tuple[bytes, str]:
 
     if not is_raw(path):
         try:
-            img = Image.open(path)
-            img.draft("RGB", (size, size))  # décodage JPEG réduit, rapide
-            img = ImageOps.exif_transpose(img)
+            # « with » : le fichier est fermé tout de suite (sous Windows, un fichier
+            # resté ouvert empêcherait exiftool de le réécrire)
+            with Image.open(path) as src:
+                src.draft("RGB", (size, size))  # décodage JPEG réduit, rapide
+                src.load()
+                img = ImageOps.exif_transpose(src)
+                if img is src:
+                    img = src.copy()
         except Exception:
             img = None
     if img is None:

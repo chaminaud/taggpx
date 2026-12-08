@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from . import exif
+from .system import default_pictures_dirs, roots
 
 RAW_EXT = {
     ".dng", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".orf", ".rw2",
@@ -28,7 +29,7 @@ def is_raw(p: str | Path) -> bool:
 
 
 def default_dir() -> str:
-    for cand in (Path.home() / "Images", Path.home() / "Pictures", Path.home()):
+    for cand in default_pictures_dirs():
         if cand.is_dir():
             return str(cand)
     return str(Path.home())
@@ -50,14 +51,16 @@ def browse(directory: str) -> dict:
                     files.append(e.path)
             except OSError:
                 continue
-    subdirs.sort(key=str.lower)
+    subdirs.sort(key=lambda s: s.lower())
     files.sort(key=lambda s: os.path.basename(s).lower())
 
     photos = entries(files)
     return {
         "dir": str(d),
         "parent": str(d.parent) if d.parent != d else None,
-        "subdirs": subdirs,
+        # chemins complets : le séparateur dépend du système (\\ sous Windows)
+        "subdirs": [{"name": n, "path": str(d / n)} for n in subdirs],
+        "roots": roots(),
         "photos": photos,
     }
 

@@ -4,16 +4,16 @@ from __future__ import annotations
 
 import json
 import os
-import selectors
-import shutil
+import re
 import subprocess
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .system import find_exiftool, popen_kwargs
 
-EXIFTOOL_BIN = os.environ.get("TAGGPX_EXIFTOOL", "exiftool")
+
 
 XMP_SIDECAR_TEMPLATE = (
     "<?xpacket begin='﻿' id='W5M0MpCehiHzreSzNTczkc9d'?>\n"
@@ -58,14 +58,55 @@ class WriteResult:
 
 
 def exiftool_available() -> bool:
-    return shutil.which(EXIFTOOL_BIN) is not None or Path(EXIFTOOL_BIN).is_file()
+    return find_exiftool() is not None
+
+
+class _Pipe(threading.Thread):
+    """Lit en continu un flux du processus (fonctionne aussi sous Windows,
+    où select() n'accepte pas les tubes)."""
+
+    def __init__(self, stream) -> None:
+        super().__init__(daemon=True)
+        self.stream = stream
+        self.buf = bytearray()
+        self.eof = False
+        self.cond = threading.Condition()
+
+    def run(self) -> None:
+        fd = self.stream.fileno()
+        while True:
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError:
+                chunk = b""
+            with self.cond:
+                if chunk:
+                    self.buf += chunk
+                else:
+                    self.eof = True
+                self.cond.notify_all()
+            if not chunk:
+                return
+
+    def take_until(self, pattern: re.Pattern, proc: subprocess.Popen) -> tuple[bytes, re.Match]:
+        """Attend que le tampon contienne pattern ; renvoie ce qui précède et la correspondance."""
+        with self.cond:
+            while True:
+                m = pattern.search(bytes(self.buf))  # copie : le tampon est tronqué juste après
+                if m:
+                    data = m.string[: m.start()]
+                    del self.buf[: m.end()]
+                    return data, m
+                if self.eof:  # le processus s'est arrêté (ses flux se ferment)
+                    raise ExifError(f"fin de flux inattendue (code {proc.poll()})")
+                self.cond.wait(1.0)
 
 
 class ExifTool:
     """Processus exiftool -stay_open partagé, thread-safe.
 
-    - lancé dans sa propre session : un Ctrl+C dans le terminal ne le tue pas
-      au milieu d'une commande (l'appli s'arrête proprement puis le ferme) ;
+    - isolé du Ctrl+C du terminal : il n'est pas tué au milieu d'une commande
+      (l'appli s'arrête proprement puis le ferme) ;
     - si le processus meurt quand même, l'appel échoue (ExifError) au lieu de
       bloquer, et il est relancé à l'appel suivant.
     """
@@ -73,25 +114,38 @@ class ExifTool:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._proc: subprocess.Popen | None = None
+        self._out: _Pipe | None = None
+        self._err: _Pipe | None = None
         self._seq = 0
 
     def _ensure(self) -> subprocess.Popen:
         if self._proc is None or self._proc.poll() is not None:
-            if not exiftool_available():
+            exe = find_exiftool()
+            if not exe:
                 raise ExifError(
-                    "ExifTool introuvable. Installez-le (ex. 'sudo dnf install perl-Image-ExifTool') "
-                    "ou définissez TAGGPX_EXIFTOOL."
+                    "ExifTool introuvable. Installez-le (Linux : 'sudo dnf install perl-Image-ExifTool' "
+                    "ou 'sudo apt install libimage-exiftool-perl' ; Windows : 'winget install OliverBetz.ExifTool') "
+                    "ou indiquez son chemin dans la variable TAGGPX_EXIFTOOL."
                 )
             self._proc = subprocess.Popen(
-                [EXIFTOOL_BIN, "-stay_open", "True", "-@", "-",
+                [exe, "-stay_open", "True", "-@", "-",
                  "-common_args", "-charset", "filename=utf8"],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                start_new_session=True,
+                **popen_kwargs(),
             )
+            self._out = _Pipe(self._proc.stdout)
+            self._err = _Pipe(self._proc.stderr)
+            self._out.start()
+            self._err.start()
         return self._proc
 
     def run(self, *args: str) -> tuple[int, str, str]:
         """Exécute une commande ; renvoie (statut, stdout, stderr)."""
+        status, out, err = self.run_bytes(*args)
+        return status, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+
+    def run_bytes(self, *args: str) -> tuple[int, bytes, bytes]:
+        """Comme run(), sans décoder la sortie (ex. aperçu binaire avec -b)."""
         args = list(args)
         if any("\n" in a or "\r" in a for a in args):
             # un argument par ligne : on passe les retours à la ligne en échappement C (-ec)
@@ -105,51 +159,20 @@ class ExifTool:
             proc = self._ensure()
             self._seq += 1
             n = self._seq
-            cmd = "\n".join([*args, "-echo4", f"=${{status}}=post{n}", f"-execute{n}"]) + "\n"
+            cmd = "\n".join([*args, "-echo4", f"{{status=${{status}}}}{{post{n}}}", f"-execute{n}"]) + "\n"
             try:
                 proc.stdin.write(cmd.encode("utf-8"))
                 proc.stdin.flush()
-                out, err = self._read(proc, f"{{ready{n}}}".encode(), f"=post{n}".encode())
-            except (OSError, ExifError) as e:
+                out, _ = self._out.take_until(re.compile(rb"\{ready%d\}\r?\n?" % n), proc)
+                err, m = self._err.take_until(re.compile(rb"\{status=(-?\d*)\}\{post%d\}\r?\n?" % n), proc)
+            except (OSError, ValueError, ExifError) as e:
                 self._kill()
                 raise ExifError(f"ExifTool s'est arrêté : {e}") from e
-        err_s = err.decode("utf-8", "replace")
-        status = 0
-        head, sep, _ = err_s.rstrip().rpartition("=post")
-        if sep:
-            body, _, code = head.rpartition("=")
-            body = body.rstrip("=")
-            err_s = body
-            try:
-                status = int(code)
-            except ValueError:
-                status = 0
-        out_s = out.decode("utf-8", "replace")
-        out_s = out_s[: out_s.rfind(f"{{ready{n}}}")]
-        return status, out_s, err_s
-
-    @staticmethod
-    def _read(proc: subprocess.Popen, out_end: bytes, err_end: bytes) -> tuple[bytes, bytes]:
-        """Lit stdout et stderr en parallèle jusqu'aux marqueurs de fin (EOF = erreur)."""
-        bufs = {proc.stdout.fileno(): bytearray(), proc.stderr.fileno(): bytearray()}
-        ends = {proc.stdout.fileno(): out_end, proc.stderr.fileno(): err_end}
-        pending = set(bufs)
-        with selectors.DefaultSelector() as sel:
-            for fd in pending:
-                sel.register(fd, selectors.EVENT_READ)
-            while pending:
-                for key, _ in sel.select(timeout=1.0):
-                    fd = key.fd
-                    chunk = os.read(fd, 65536)
-                    if not chunk:
-                        raise ExifError("fin de flux inattendue")
-                    bufs[fd] += chunk
-                    if bufs[fd].rstrip().endswith(ends[fd]):
-                        pending.discard(fd)
-                        sel.unregister(fd)
-                if proc.poll() is not None:
-                    raise ExifError(f"processus terminé (code {proc.returncode})")
-        return bytes(bufs[proc.stdout.fileno()]), bytes(bufs[proc.stderr.fileno()])
+        try:
+            status = int(m.group(1) or 0)
+        except ValueError:
+            status = 0
+        return status, out, err
 
     def json(self, *args: str) -> list[dict]:
         status, out, err = self.run("-j", *args)

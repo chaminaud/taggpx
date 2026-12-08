@@ -113,3 +113,29 @@ def test_exiftool_restarts_after_crash(tmp_path):
 def test_status_and_errors():
     status, out, err = exif.ET.run("/nonexistent/file.jpg")
     assert status != 0 and "not found" in err.lower()
+
+
+def test_binary_preview_roundtrip(tmp_path):
+    """Sortie binaire (-b) via le processus persistant : utilisée pour les aperçus RAW."""
+    path = make_image(tmp_path, "jpg")
+    thumb = tmp_path / "t.jpg"
+    Image.new("RGB", (32, 24), (255, 0, 0)).save(thumb)
+    status, _, err = exif.ET.run("-overwrite_original", f"-ThumbnailImage<={thumb}", path)
+    assert status == 0, err
+    _, data, _ = exif.ET.run_bytes("-b", "-ThumbnailImage", path)
+    assert data == thumb.read_bytes()
+
+
+def test_thumbnail_and_browse(tmp_path):
+    from taggpx import library, thumbs
+
+    (tmp_path / "sous dossier").mkdir()
+    path = make_image(tmp_path, "jpg")
+    data, mime = thumbs.thumbnail(path, 320)
+    assert mime == "image/jpeg" and data[:2] == b"\xff\xd8"
+    # le fichier n'est pas resté ouvert : on peut le réécrire
+    assert exif.write_gps(path, 1, 2, backup=False).ok
+    d = library.browse(str(tmp_path))
+    assert d["subdirs"] == [{"name": "sous dossier", "path": str(tmp_path / "sous dossier")}]
+    assert d["roots"]
+    assert d["photos"][0]["has_gps"] and d["photos"][0]["mtime"]

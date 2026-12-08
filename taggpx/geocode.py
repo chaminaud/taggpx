@@ -10,11 +10,13 @@ from pathlib import Path
 
 import httpx
 
+from .system import cache_dir
+
 USER_AGENT = "taggpx/0.1 (local photo geotagging tool)"
 NOMINATIM = os.environ.get("TAGGPX_NOMINATIM", "https://nominatim.openstreetmap.org")
 OPENTOPODATA = os.environ.get("TAGGPX_OPENTOPODATA", "https://api.opentopodata.org/v1/mapzen")
 
-CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "taggpx"
+CACHE_DIR = cache_dir()
 
 
 class _Cache:

@@ -17,6 +17,7 @@ dependencies = [
     "pillow",
     "pillow-heif",
     "httpx",
+    "tzdata; sys_platform == 'win32'",  # fuseaux horaires (absents de Windows)
 ]
 
 [project.optional-dependencies]

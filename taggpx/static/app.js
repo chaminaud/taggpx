@@ -17,6 +17,8 @@ const state = {
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// nom de fichier, que le séparateur soit / (Linux, macOS) ou \ (Windows)
+const baseName = (p) => String(p).split(/[\\/]/).pop();
 const fmt = (n, d = 6) => (n == null ? "" : Number(n).toFixed(d));
 
 // ------------------------------------------------------------------ API
@@ -69,7 +71,7 @@ function requireSelection() {
 function reportResults(results, what) {
   let ok = 0;
   for (const r of results) {
-    const name = r.path.split("/").pop();
+    const name = baseName(r.path);
     if (r.ok) {
       ok++;
       const loc = r.location ? Object.values(r.location).filter(Boolean).slice(0, 3).join(", ") : "";
@@ -235,7 +237,10 @@ async function openDir(dir) {
     localStorage.setItem("taggpx.dir", d.dir);
     const sel = $("#subdirs");
     sel.innerHTML = `<option value="">Sous-dossiers (${d.subdirs.length})…</option>` +
-      d.subdirs.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
+      d.subdirs.map((s) => `<option value="${esc(s.path)}">${esc(s.name)}</option>`).join("") +
+      (d.roots && d.roots.length > 1
+        ? `<optgroup label="Lecteurs">${d.roots.map((r) => `<option value="${esc(r)}">${esc(r)}</option>`).join("")}</optgroup>`
+        : "");
     renderGrid();
     if (keepSel) grid.scrollTop = scroll;
     drawPhotoMarkers(!keepSel);
@@ -376,7 +381,7 @@ $("#zoom").oninput = (e) => $("#grid").style.setProperty("--size", e.target.valu
 $("#btn-open").onclick = () => openDir($("#dir").value.trim());
 $("#dir").addEventListener("keydown", (e) => { if (e.key === "Enter") openDir($("#dir").value.trim()); });
 $("#btn-up").onclick = () => { if (state.parent) openDir(state.parent); };
-$("#subdirs").onchange = (e) => { if (e.target.value) openDir(state.dir.replace(/\/$/, "") + "/" + e.target.value); };
+$("#subdirs").onchange = (e) => { if (e.target.value) openDir(e.target.value); };
 
 document.addEventListener("keydown", (e) => {
   if (e.target.matches("input, textarea, select")) return;
@@ -593,7 +598,7 @@ async function runBatch(what, items, pathOf, send) {
       if (running.stop) { log(`${what} : arrêté après ${i} photo(s)`, "err"); break; }
       const path = pathOf(items[i]);
       prog.value = i;
-      bar.querySelector(".label").textContent = `${what} : ${i + 1}/${items.length} — ${path.split("/").pop()}`;
+      bar.querySelector(".label").textContent = `${what} : ${i + 1}/${items.length} — ${baseName(path)}`;
       setBusy(path, true);
       try {
         const r = await send(items[i]);
@@ -603,7 +608,7 @@ async function runBatch(what, items, pathOf, send) {
         setBusy(path, false, r.results.every((x) => x.ok));
       } catch (e) {
         all.push({ path, ok: false, message: e.message });
-        log(`✘ ${path.split("/").pop()} : ${e.message}`, "err");
+        log(`✘ ${baseName(path)} : ${e.message}`, "err");
         setBusy(path, false, false);
       }
       if (path === state.active) touchedActive = true;
@@ -763,7 +768,7 @@ $("#btn-gpx-preview").onclick = async () => {
     const rows = [];
     for (const m of r.matches) {
       state.pending.set(m.path, m);
-      const name = m.path.split("/").pop();
+      const name = m.baseName(path);
       const t = m.time_utc ? new Date(m.time_utc).toLocaleString() : "";
       if (m.error) {
         rows.push(`<tr><td>${esc(name)}</td><td>${esc(t)}</td><td class="err" colspan="2">${esc(m.error)}</td></tr>`);
@@ -828,7 +833,6 @@ $("#btn-ref-apply").onclick = async () => {
 };
 
 // ------------------------------------------------------------------ copie rapide de position
-const baseName = (p) => p.split("/").pop();
 
 async function readPosition(path) {
   const r = await api("GET", "/api/source?" + qs({ path }));
