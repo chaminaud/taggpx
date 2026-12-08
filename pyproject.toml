@@ -13,7 +13,6 @@ dependencies = [
     "fastapi",
     "uvicorn",
     "python-multipart",
-    "pyexiftool>=0.5",
     "gpxpy",
     "pillow",
     "pillow-heif",

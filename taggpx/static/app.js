@@ -11,6 +11,7 @@ const state = {
   pending: new Map(),  // path -> position GPX proposée
   ref: null,           // photo de référence (onglet "Autre photo")
   activeMeta: null,
+  clip: null,          // position copiée (Ctrl+C / menu)
 };
 
 const $ = (s) => document.querySelector(s);
@@ -265,6 +266,7 @@ function renderGrid() {
     fillTile(t, p);
     t.addEventListener("click", (e) => onTileClick(e, state.byPath.get(p.path), i));
     t.addEventListener("dblclick", () => openLightbox(state.byPath.get(p.path)));
+    t.addEventListener("contextmenu", (e) => { e.preventDefault(); openContextMenu(e, state.byPath.get(p.path)); });
     t.addEventListener("dragstart", (e) => {
       const paths = state.selected.has(p.path) ? selectedPaths() : [p.path];
       e.dataTransfer.setData("application/x-taggpx", JSON.stringify(paths));
@@ -290,6 +292,7 @@ function fillTile(t, p) {
   } else {
     t.innerHTML = `<img loading="lazy" src="${src}" alt="">`;
   }
+  t.classList.toggle("clip", !!state.clip && state.clip.path === p.path);
   t.insertAdjacentHTML("beforeend", `${badge}${p.raw ? `<span class="kind">RAW${p.sidecar ? "+xmp" : ""}</span>` : ""}
     <div class="name" title="${esc(p.name)}">${esc(p.name)}</div>
     <div class="sub">${esc(tileSub(p))}</div>`);
@@ -377,8 +380,17 @@ $("#subdirs").onchange = (e) => { if (e.target.value) openDir(state.dir.replace(
 
 document.addEventListener("keydown", (e) => {
   if (e.target.matches("input, textarea, select")) return;
-  if ((e.ctrlKey || e.metaKey) && e.key === "a") { e.preventDefault(); $("#sel-all").click(); }
-  if (e.key === "Escape") { $("#lightbox").hidden = true; }
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key === "a") { e.preventDefault(); $("#sel-all").click(); }
+  if (mod && !e.shiftKey && e.key === "c" && !window.getSelection().toString()) {
+    const p = state.byPath.get(state.active);
+    if (!p) return;
+    e.preventDefault();
+    if (!p.has_gps) return log(`${p.name} n'a pas de coordonnées GPS à copier.`, "err");
+    copyPosition(p.path);
+  }
+  if (mod && !e.shiftKey && e.key === "v") { e.preventDefault(); pastePosition(); }
+  if (e.key === "Escape") { $("#lightbox").hidden = true; closeContextMenu(); }
 });
 
 function openLightbox(p) {
@@ -573,12 +585,15 @@ $("#btn-apply-pin").onclick = async () => {
 
 $("#btn-clear-gps").onclick = async () => {
   const paths = requireSelection();
-  if (!paths) return;
+  if (paths) await clearGps(paths);
+};
+
+async function clearGps(paths) {
   if (!confirm(`Supprimer les coordonnées GPS de ${paths.length} photo(s) ?`)) return;
   const o = options();
   await runBatch("Effacement GPS", paths, (p) => p,
     (path) => api("POST", "/api/clear-gps", { paths: [path], backup: o.backup, sidecar: o.sidecar }));
-};
+}
 
 // ------------------------------------------------------------------ onglet GPX
 (function initTz() {
@@ -748,16 +763,120 @@ $("#btn-ref-load").onclick = async () => {
 $("#btn-ref-apply").onclick = async () => {
   const paths = requireSelection();
   if (!paths || !state.ref) return;
-  const ref = state.ref;
+  await copyPositionTo(state.ref, paths);
+};
+
+// ------------------------------------------------------------------ copie rapide de position
+const baseName = (p) => p.split("/").pop();
+
+async function readPosition(path) {
+  const r = await api("GET", "/api/source?" + qs({ path }));
+  return { path, ...r };
+}
+
+// copie la position de ref (résultat de readPosition) vers paths (sauf ref elle-même)
+async function copyPositionTo(ref, paths) {
   const copyLoc = $("#ref-copyloc").checked && ref.location && Object.keys(ref.location).length;
   const items = paths.filter((p) => p !== ref.path).map((path) => ({
     path, lat: ref.lat, lon: ref.lon, alt: ref.alt,
     direction: $("#ref-copydir").checked ? ref.direction : null,
     location: copyLoc ? ref.location : null,
   }));
-  if (!items.length) return log("Sélectionnez d'autres photos que la référence.", "err");
-  await geotag(items, "Copie depuis " + ref.path.split("/").pop());
+  if (!items.length) return log("Sélectionnez d'autres photos que la photo source.", "err");
+  await geotag(items, "Position de " + baseName(ref.path));
+}
+
+async function syncFrom(path, targets) {
+  try {
+    await copyPositionTo(await readPosition(path), targets);
+  } catch (e) { log(e.message, "err"); }
+}
+
+async function copyPosition(path) {
+  try {
+    state.clip = await readPosition(path);
+    $$(".tile").forEach((t) => t.classList.toggle("clip", t.dataset.path === path));
+    const loc = Object.values(state.clip.location || {}).filter(Boolean).slice(0, 2).join(", ");
+    log(`Position de ${baseName(path)} copiée (${fmt(state.clip.lat, 5)}, ${fmt(state.clip.lon, 5)}${loc ? " — " + loc : ""}). Ctrl+V pour la coller sur les photos sélectionnées.`, "ok");
+  } catch (e) { log(e.message, "err"); }
+}
+
+async function pastePosition() {
+  if (!state.clip) return log("Aucune position copiée (Ctrl+C sur une photo géolocalisée).", "err");
+  const paths = requireSelection();
+  if (paths) await copyPositionTo(state.clip, paths);
+}
+
+// bouton « Synchroniser » : la photo géolocalisée de la sélection sert de source
+$("#btn-sync").onclick = async () => {
+  const paths = requireSelection();
+  if (!paths) return;
+  const withGps = paths.map((p) => state.byPath.get(p)).filter((p) => p.has_gps);
+  const distinct = new Set(withGps.map((p) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`));
+  if (!withGps.length) {
+    return log("Aucune photo géolocalisée dans la sélection : ajoutez la photo source (Ctrl+clic), ou faites un clic droit dessus.", "err");
+  }
+  let src = withGps[0];
+  if (distinct.size > 1) {
+    if (state.active && state.byPath.get(state.active)?.has_gps && paths.includes(state.active)) src = state.byPath.get(state.active);
+    else return log("Plusieurs positions différentes dans la sélection : faites un clic droit sur la photo source → « Appliquer sa position… ».", "err");
+  }
+  const others = paths.filter((p) => p !== src.path);
+  if (!others.length) return log("Sélectionnez aussi les photos à géolocaliser.", "err");
+  if (distinct.size > 1 && !confirm(`Remplacer la position de ${others.length} photo(s) par celle de ${src.name} ?`)) return;
+  await syncFrom(src.path, others);
 };
+
+// menu contextuel
+function closeContextMenu() { $("#ctxmenu").hidden = true; }
+
+function openContextMenu(e, p) {
+  const menu = $("#ctxmenu");
+  const others = selectedPaths().filter((x) => x !== p.path);
+  const sel = selectedPaths();
+  const entries = [];
+  const add = (label, fn, { disabled = false, kbd = "" } = {}) => entries.push({ label, fn, disabled, kbd });
+  if (p.has_gps) {
+    add(`📍 Appliquer sa position aux ${others.length} photo(s) sélectionnée(s)`, () => syncFrom(p.path, others), { disabled: !others.length });
+    add("Copier la position", () => copyPosition(p.path), { kbd: "Ctrl+C" });
+  }
+  if (state.clip) {
+    const targets = sel.includes(p.path) ? sel : [p.path];
+    add(`Coller la position de ${baseName(state.clip.path)} sur ${targets.length} photo(s)`,
+      () => copyPositionTo(state.clip, targets), { kbd: "Ctrl+V", disabled: targets.every((x) => x === state.clip.path) });
+  }
+  if (p.has_gps) {
+    entries.push("hr");
+    add("Centrer la carte sur cette photo", () => map.setView([p.lat, p.lon], Math.max(map.getZoom(), 15)));
+    add("Placer le repère de la carte ici", () => { setPin(p.lat, p.lon, { pan: true }); if (p.alt != null) $("#pin-alt").value = p.alt; });
+    add("Utiliser comme photo de référence", () => {
+      $("#ref-path").value = p.path; $("#btn-ref-load").click();
+      $$(".tabs button").find((b) => b.dataset.tab === "tab-photo").click();
+    });
+  }
+  entries.push("hr");
+  const clearTargets = sel.includes(p.path) ? sel : [p.path];
+  add(`Effacer le GPS (${clearTargets.length} photo(s))`, () => clearGps(clearTargets),
+    { disabled: !clearTargets.some((x) => state.byPath.get(x)?.has_gps) });
+
+  menu.innerHTML = `<div class="head">${esc(p.name)}${p.has_gps ? ` — ${fmt(p.lat, 5)}, ${fmt(p.lon, 5)}` : " — sans GPS"}</div>`;
+  for (const it of entries) {
+    if (it === "hr") { menu.appendChild(document.createElement("hr")); continue; }
+    const b = document.createElement("button");
+    b.disabled = it.disabled;
+    b.innerHTML = `${esc(it.label)}${it.kbd ? `<kbd>${it.kbd}</kbd>` : ""}`;
+    b.onclick = () => { closeContextMenu(); it.fn(); };
+    menu.appendChild(b);
+  }
+  menu.hidden = false;
+  const { innerWidth: W, innerHeight: H } = window;
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(e.clientX, W - r.width - 4) + "px";
+  menu.style.top = Math.min(e.clientY, H - r.height - 4) + "px";
+}
+document.addEventListener("click", (e) => { if (!e.target.closest("#ctxmenu")) closeContextMenu(); });
+document.addEventListener("scroll", closeContextMenu, true);
+window.addEventListener("blur", closeContextMenu);
 
 // ------------------------------------------------------------------ onglet Dates
 $("#btn-shift").onclick = async () => {

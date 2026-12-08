@@ -6,7 +6,9 @@
 - **Géotagging** (latitude, longitude, altitude, date GPS, direction) depuis :
   - une **trace GPX** (interpolation sur l'heure de prise de vue, fuseau horaire et correction d'horloge de l'appareil) ;
   - un **clic sur la carte OpenStreetMap**, une recherche d'adresse, ou un glisser-déposer de miniature sur la carte (altitude du terrain automatique via OpenTopoData) ;
-  - **une autre photo** déjà géolocalisée (position, localisation, direction).
+  - **une autre photo** déjà géolocalisée (position, localisation, direction) : clic droit sur la photo source
+    → « Appliquer sa position aux photos sélectionnées », bouton « 📍 Synchroniser la position »,
+    ou Ctrl+C sur la photo source puis Ctrl+V sur les photos sélectionnées.
 - **Localisation** automatique (ville, région, pays, code pays, lieu) par géocodage inverse Nominatim, écrite en XMP et IPTC.
 - **Édition EXIF** : titre, description, auteur, copyright, mots-clés, note, date, n'importe quel tag ; décalage de dates en lot.
 - Copie de sauvegarde `fichier_original` (option), ou écriture dans un sidecar `.xmp` pour les RAW.
@@ -26,7 +28,9 @@ python3 -m venv .venv
 .venv/bin/python -m taggpx --port 9000 --no-browser
 ```
 
-Sélection : clic, Ctrl+clic, Maj+clic, Ctrl+A. Double-clic : aperçu en grand.
+Sélection : clic, Ctrl+clic, Maj+clic, Ctrl+A. Double-clic : aperçu en grand. Clic droit : menu de la photo.
+Ctrl+C / Ctrl+V : copier la position de la photo active / la coller sur la sélection.
+Ctrl+C dans le terminal arrête l'application (les écritures en cours ont 3 s pour se terminer).
 
 ## Tests
 

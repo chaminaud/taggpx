@@ -92,3 +92,24 @@ def test_write_tags_and_shift_dates(tmp_path):
     assert g["IPTC"]["Keywords"] == ["montagne", "été"]
     assert exif.shift_dates(path, -3600 - 30, backup=False).ok
     assert exif.read_all(path)["ExifIFD"]["DateTimeOriginal"] == "2024:07:14 09:04:30"
+
+
+def test_multiline_value(tmp_path):
+    path = make_image(tmp_path, "jpg")
+    text = "Ligne 1\nLigne 2 avec \\ antislash"
+    assert exif.write_tags([path], {"XMP-dc:Description": text}, backup=False)[0].ok
+    assert exif.read_all(path)["XMP-dc"]["Description"] == text
+
+
+def test_exiftool_restarts_after_crash(tmp_path):
+    path = make_image(tmp_path, "jpg")
+    exif.ET.run("-ver")
+    exif.ET._proc.kill()          # processus tué (ex. signal)
+    exif.ET._proc.wait()
+    # pas de blocage : relance automatique
+    assert exif.write_gps(path, 1, 2, backup=False).ok
+
+
+def test_status_and_errors():
+    status, out, err = exif.ET.run("/nonexistent/file.jpg")
+    assert status != 0 and "not found" in err.lower()

@@ -28,6 +28,7 @@
       <button id="sel-all">Tout</button>
       <button id="sel-none">Aucun</button>
       <button id="sel-nogps">Sans GPS</button>
+      <button id="btn-sync" title="Copie la position de la photo géolocalisée de la sélection vers les autres photos sélectionnées (clic droit sur une photo pour plus d'options)">📍 Synchroniser la position</button>
       <span id="sel-count" class="muted"></span>
       <span class="grow"></span>
       <label class="muted">Taille <input id="zoom" type="range" min="90" max="260" value="150"></label>
@@ -100,7 +101,9 @@
 
       <!-- Autre photo -->
       <div id="tab-photo" class="panel">
-        <p class="hint">Copie la position (et la localisation) d'une photo déjà géolocalisée vers les photos sélectionnées.</p>
+        <p class="hint">Copie la position (et la localisation) d'une photo déjà géolocalisée vers les photos sélectionnées.
+          Plus rapide : clic droit sur la photo source → « Appliquer sa position… », le bouton « 📍 Synchroniser la position »,
+          ou Ctrl+C sur la photo source puis Ctrl+V sur les photos sélectionnées. Les options ci-dessous s'appliquent aussi à ces raccourcis.</p>
         <div class="row">
           <input id="ref-path" type="text" placeholder="Chemin de la photo de référence" spellcheck="false">
           <button id="btn-ref-active" title="Utiliser la photo active (dernière cliquée)">Photo active</button>
@@ -165,6 +168,8 @@
     <div id="log" class="log"></div>
   </section>
 </main>
+
+<div id="ctxmenu" class="ctxmenu" hidden></div>
 
 <div id="lightbox" hidden><img alt=""><div class="caption"></div></div>
 

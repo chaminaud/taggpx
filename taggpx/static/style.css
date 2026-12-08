@@ -138,3 +138,16 @@ main { display: flex; height: calc(100% - 50px); }
 .progress[hidden] { display: none; }
 .progress progress { flex: 1; accent-color: var(--accent); }
 #gpx-offset.invalid { border-color: var(--err); }
+
+.ctxmenu {
+  position: fixed; z-index: 3000; min-width: 240px; background: var(--bg2); border: 1px solid #3a414a;
+  border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.5);
+}
+.ctxmenu[hidden] { display: none; }
+.ctxmenu button { display: block; width: 100%; text-align: left; border: none; background: transparent; padding: 6px 10px; }
+.ctxmenu button:hover:not(:disabled) { background: var(--bg3); }
+.ctxmenu .head { padding: 4px 10px; font-size: 11px; color: var(--muted); border-bottom: 1px solid #333; margin-bottom: 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px; }
+.ctxmenu kbd { float: right; color: var(--muted); font-size: 11px; margin-left: 16px; }
+.ctxmenu hr { border: none; border-top: 1px solid #333; margin: 4px 0; }
+.tile.clip .name::before { content: "📋 "; }
