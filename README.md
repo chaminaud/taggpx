@@ -40,3 +40,14 @@ Sélection : clic, Ctrl+clic, Maj+clic, Ctrl+A. Double-clic : aperçu en grand.
 - Carte, recherche, géocodage et altitude nécessitent Internet (OpenStreetMap, Nominatim, OpenTopoData). Les résultats sont mis en cache dans `~/.cache/taggpx/`.
 - Sidecar : `photo.xmp` à côté de `photo.CR2` (convention Adobe).
 - Variables d'environnement : `TAGGPX_EXIFTOOL` (chemin d'exiftool), `TAGGPX_NOMINATIM`, `TAGGPX_OPENTOPODATA` (serveurs alternatifs).
+
+## Licence
+
+Copyright (C) 2026 Hervé Chaminaud
+
+taggpx est un logiciel libre : vous pouvez le redistribuer et/ou le modifier selon les termes de la
+**GNU Lesser General Public License** telle que publiée par la Free Software Foundation, version 3
+de la licence ou (à votre choix) toute version ultérieure. Voir [`COPYING.LESSER`](COPYING.LESSER)
+et [`COPYING`](COPYING) (GNU GPL v3, à laquelle la LGPL renvoie).
+
+Ce programme est distribué dans l'espoir qu'il sera utile, mais SANS AUCUNE GARANTIE.
