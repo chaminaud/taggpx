@@ -1,9 +1,15 @@
 # taggpx
 
+[![Release](https://img.shields.io/github/v/release/chaminaud/taggpx)](https://github.com/chaminaud/taggpx/releases/latest) [![Build](https://github.com/chaminaud/taggpx/actions/workflows/build.yml/badge.svg)](https://github.com/chaminaud/taggpx/actions/workflows/build.yml) [![License: LGPL v3+](https://img.shields.io/badge/license-LGPL--3.0--or--later-blue)](COPYING.LESSER)
+
 *[Version française](README.fr.md)*
 
 Desktop photo metadata editor (EXIF / XMP / IPTC) and geotagger, for Linux and Windows.
 Interface in **English** and **French** (Qt / PySide6).
+
+**[⬇ Download the latest release](https://github.com/chaminaud/taggpx/releases/latest)** — Linux AppImage and portable Windows executable, nothing else to install.
+
+![taggpx main window: photo grid, OpenStreetMap map with photo positions, geotagging panel](docs/screenshot-en.png)
 
 - **All formats** handled by ExifTool: JPEG, HEIC/HEIF, AVIF, PNG, TIFF, WebP, RAW (CR2, CR3, NEF, ARW, DNG,
   ORF, RW2, RAF…), MP4/MOV videos.
@@ -22,7 +28,7 @@ Interface in **English** and **French** (Qt / PySide6).
 
 ## Download
 
-Ready-to-run builds (Python, Qt and ExifTool included):
+Ready-to-run builds (Python, Qt and ExifTool included), on the [releases page](https://github.com/chaminaud/taggpx/releases/latest):
 
 | System | File | How to run |
 |---|---|---|
