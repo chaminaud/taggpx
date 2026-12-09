@@ -15,4 +15,4 @@ fi
 .venv/bin/python -m pip install --upgrade pip >/dev/null
 .venv/bin/python -m pip install -e .
 echo
-echo "Installation terminée. Lancement : .venv/bin/python -m taggpx"
+echo "Installation terminée / done. Lancement / start: .venv/bin/taggpx"

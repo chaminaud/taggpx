@@ -1,9 +1,10 @@
 @echo off
-rem Lance taggpx et ouvre le navigateur (Ctrl+C dans cette fenetre pour arreter)
+rem Starts taggpx from the sources (installed by install-windows.bat).
+rem Lance taggpx depuis les sources (installees par install-windows.bat).
 cd /d "%~dp0"
-if not exist .venv\Scripts\python.exe (
-  echo Lancez d'abord install-windows.bat
+if not exist .venv\Scripts\pythonw.exe (
+  echo Run install-windows.bat first / Lancez d'abord install-windows.bat
   pause
   exit /b 1
 )
-.venv\Scripts\python -m taggpx %*
+start "" .venv\Scripts\pythonw.exe -m taggpx %*

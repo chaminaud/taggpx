@@ -22,13 +22,6 @@ except Exception:  # pragma: no cover - HEIC facultatif
 THUMB_DIR = cache_dir() / "thumbs"
 SIZES = (320, 1280)
 
-PLACEHOLDER = (
-    b'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120" viewBox="0 0 160 120">'
-    b'<rect width="160" height="120" fill="#2a2f36"/>'
-    b'<text x="80" y="66" font-family="sans-serif" font-size="14" fill="#8b949e" '
-    b'text-anchor="middle">aper\xc3\xa7u indisponible</text></svg>'
-)
-
 _ROTATE = {3: Image.Transpose.ROTATE_180, 6: Image.Transpose.ROTATE_270, 8: Image.Transpose.ROTATE_90}
 
 
@@ -61,15 +54,18 @@ def _embedded_preview(path: str) -> tuple[Image.Image | None, int]:
     return None, orientation
 
 
-def thumbnail(path: str, size: int = 320) -> tuple[bytes, str]:
-    """Renvoie (contenu, type MIME)."""
+def thumbnail(path: str, size: int = 320) -> bytes | None:
+    """Miniature JPEG (mise en cache), ou None si aucun aperçu n'est possible."""
     size = min(SIZES, key=lambda s: abs(s - size))
     try:
         cache = _key(path, size)
     except OSError:
-        return PLACEHOLDER, "image/svg+xml"
+        return None
     if cache.exists():
-        return cache.read_bytes(), "image/jpeg"
+        try:
+            return cache.read_bytes()
+        except OSError:
+            pass
 
     img = None
     from .library import is_raw
@@ -94,7 +90,7 @@ def thumbnail(path: str, size: int = 320) -> tuple[bytes, str]:
             else:
                 img = ImageOps.exif_transpose(img)
     if img is None:
-        return PLACEHOLDER, "image/svg+xml"
+        return None
 
     img.thumbnail((size, size))
     if img.mode not in ("RGB", "L"):
@@ -110,4 +106,4 @@ def thumbnail(path: str, size: int = 320) -> tuple[bytes, str]:
         cache.write_bytes(data)
     except OSError:
         pass
-    return data, "image/jpeg"
+    return data

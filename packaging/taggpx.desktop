@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=taggpx
+GenericName=Photo geotagger
+GenericName[fr]=Géotagging de photos
+Comment=Edit photo metadata (EXIF, XMP, IPTC) and geotag photos from GPX tracks or a map
+Comment[fr]=Éditer les métadonnées des photos (EXIF, XMP, IPTC) et les géolocaliser (trace GPX, carte)
+Exec=taggpx %f
+Icon=taggpx
+Terminal=false
+Categories=Graphics;Photography;
+Keywords=EXIF;GPS;GPX;geotag;photo;metadata;

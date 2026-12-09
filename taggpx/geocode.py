@@ -10,9 +10,10 @@ from pathlib import Path
 
 import httpx
 
+from .i18n import _
 from .system import cache_dir
 
-USER_AGENT = "taggpx/0.1 (local photo geotagging tool)"
+USER_AGENT = "taggpx/0.2 (desktop photo geotagging tool)"
 NOMINATIM = os.environ.get("TAGGPX_NOMINATIM", "https://nominatim.openstreetmap.org")
 OPENTOPODATA = os.environ.get("TAGGPX_OPENTOPODATA", "https://api.opentopodata.org/v1/mapzen")
 
@@ -76,7 +77,7 @@ def _get(url: str, params: dict) -> dict | list:
         r.raise_for_status()
         return r.json()
     except (httpx.HTTPError, ValueError) as e:
-        raise GeocodeError(f"Service indisponible : {e}") from e
+        raise GeocodeError(_("Service unavailable: {err}", err=e)) from e
 
 
 def _first(addr: dict, *keys: str) -> str | None:

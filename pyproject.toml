@@ -4,30 +4,29 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "taggpx"
-version = "0.1.0"
-description = "Éditeur EXIF et géotagging de photos (GPX, carte OpenStreetMap, autre photo)"
+version = "0.2.0"
+description = "Photo EXIF editor and geotagger (GPX, OpenStreetMap, other photo) — PySide6 desktop app"
 requires-python = ">=3.10"
 license = "LGPL-3.0-or-later"
 license-files = ["COPYING", "COPYING.LESSER"]
 dependencies = [
-    "fastapi",
-    "uvicorn",
-    "python-multipart",
+    "PySide6-Essentials>=6.6",
     "gpxpy",
     "pillow",
     "pillow-heif",
     "httpx",
-    "tzdata; sys_platform == 'win32'",  # fuseaux horaires (absents de Windows)
+    "tzdata",  # time zones (missing on Windows, and in frozen builds)
 ]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+build = ["pyinstaller>=6.10"]
 
-[project.scripts]
+[project.gui-scripts]
 taggpx = "taggpx.__main__:main"
 
 [tool.setuptools]
-packages = ["taggpx"]
+packages = ["taggpx", "taggpx.gui", "taggpx.resources"]
 
 [tool.setuptools.package-data]
-taggpx = ["static/*"]
+"taggpx.resources" = ["*.png", "*.svg"]

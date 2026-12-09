@@ -25,5 +25,5 @@ if errorlevel 1 if not exist "%ProgramFiles%\ExifTool\ExifTool.exe" (
   echo     winget install -e --id OliverBetz.ExifTool
 )
 echo.
-echo Installation terminee. Lancez taggpx avec taggpx.bat
+echo Installation terminee. Lancez taggpx avec taggpx.bat  /  Done. Start taggpx with taggpx.bat
 pause

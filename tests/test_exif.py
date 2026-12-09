@@ -131,8 +131,8 @@ def test_thumbnail_and_browse(tmp_path):
 
     (tmp_path / "sous dossier").mkdir()
     path = make_image(tmp_path, "jpg")
-    data, mime = thumbs.thumbnail(path, 320)
-    assert mime == "image/jpeg" and data[:2] == b"\xff\xd8"
+    data = thumbs.thumbnail(path, 320)
+    assert data[:2] == b"\xff\xd8"
     # le fichier n'est pas resté ouvert : on peut le réécrire
     assert exif.write_gps(path, 1, 2, backup=False).ok
     d = library.browse(str(tmp_path))

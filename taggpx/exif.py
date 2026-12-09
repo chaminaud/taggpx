@@ -11,9 +11,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .system import find_exiftool, popen_kwargs
-
-
+from .i18n import _
+from .system import exiftool_command, popen_kwargs
 
 XMP_SIDECAR_TEMPLATE = (
     "<?xpacket begin='﻿' id='W5M0MpCehiHzreSzNTczkc9d'?>\n"
@@ -58,7 +57,7 @@ class WriteResult:
 
 
 def exiftool_available() -> bool:
-    return find_exiftool() is not None
+    return exiftool_command() is not None
 
 
 class _Pipe(threading.Thread):
@@ -98,7 +97,7 @@ class _Pipe(threading.Thread):
                     del self.buf[: m.end()]
                     return data, m
                 if self.eof:  # le processus s'est arrêté (ses flux se ferment)
-                    raise ExifError(f"fin de flux inattendue (code {proc.poll()})")
+                    raise ExifError(_("unexpected end of stream (code {code})", code=proc.poll()))
                 self.cond.wait(1.0)
 
 
@@ -120,15 +119,15 @@ class ExifTool:
 
     def _ensure(self) -> subprocess.Popen:
         if self._proc is None or self._proc.poll() is not None:
-            exe = find_exiftool()
-            if not exe:
-                raise ExifError(
-                    "ExifTool introuvable. Installez-le (Linux : 'sudo dnf install perl-Image-ExifTool' "
-                    "ou 'sudo apt install libimage-exiftool-perl' ; Windows : 'winget install OliverBetz.ExifTool') "
-                    "ou indiquez son chemin dans la variable TAGGPX_EXIFTOOL."
-                )
+            cmd = exiftool_command()
+            if not cmd:
+                raise ExifError(_(
+                    "ExifTool not found. Install it (Linux: 'sudo dnf install perl-Image-ExifTool' "
+                    "or 'sudo apt install libimage-exiftool-perl'; Windows: 'winget install OliverBetz.ExifTool') "
+                    "or set its path in the TAGGPX_EXIFTOOL variable."
+                ))
             self._proc = subprocess.Popen(
-                [exe, "-stay_open", "True", "-@", "-",
+                [*cmd, "-stay_open", "True", "-@", "-",
                  "-common_args", "-charset", "filename=utf8"],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 **popen_kwargs(),
@@ -167,7 +166,7 @@ class ExifTool:
                 err, m = self._err.take_until(re.compile(rb"\{status=(-?\d*)\}\{post%d\}\r?\n?" % n), proc)
             except (OSError, ValueError, ExifError) as e:
                 self._kill()
-                raise ExifError(f"ExifTool s'est arrêté : {e}") from e
+                raise ExifError(_("ExifTool stopped: {err}", err=e)) from e
         try:
             status = int(m.group(1) or 0)
         except ValueError:
@@ -178,7 +177,7 @@ class ExifTool:
         status, out, err = self.run("-j", *args)
         if not out.strip():
             if status != 0:
-                raise ExifError(err.strip() or "Erreur ExifTool")
+                raise ExifError(err.strip() or _("ExifTool error"))
             return []
         return json.loads(out)
 
@@ -279,7 +278,7 @@ def read_all(path: str) -> dict[str, dict]:
     """Toutes les métadonnées, groupées par famille (-G1)."""
     data = ET.json("-G1", "-a", "-s", "-api", "LargeFileSupport=1", path)
     if not data:
-        raise ExifError("Aucune métadonnée lue")
+        raise ExifError(_("No metadata read"))
     groups: dict[str, dict] = {}
     for k, v in data[0].items():
         if k == "SourceFile":
@@ -358,7 +357,7 @@ def _write(path: str, args: list[str], backup: bool, sidecar: bool, lenient: boo
     try:
         target, created = _target(path, sidecar)
     except OSError as e:
-        return WriteResult(path, False, f"Sidecar impossible : {e}")
+        return WriteResult(path, False, _("Cannot create sidecar: {err}", err=e))
     full = list(args)
     if not backup or created:
         full.append("-overwrite_original")
@@ -378,7 +377,7 @@ def _write(path: str, args: list[str], backup: bool, sidecar: bool, lenient: boo
 def write_tags(paths: list[str], tags: dict, backup: bool = True, sidecar: bool = False) -> list[WriteResult]:
     args = _tag_args(tags)
     if not args:
-        return [WriteResult(p, True, "Rien à écrire") for p in paths]
+        return [WriteResult(p, True, _("Nothing to write")) for p in paths]
     if any(k.upper().startswith("IPTC") for k in tags):
         args = ["-IPTC:CodedCharacterSet=UTF8", *args]
     return [_write(p, args, backup, sidecar) for p in paths]
@@ -439,7 +438,7 @@ def write_gps(path: str, lat: float, lon: float, alt: float | None = None,
               time_utc: datetime | None = None, direction: float | None = None,
               location: dict | None = None, backup: bool = True, sidecar: bool = False) -> WriteResult:
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        return WriteResult(path, False, "Coordonnées invalides")
+        return WriteResult(path, False, _("Invalid coordinates"))
     tags = gps_tags(lat, lon, alt, time_utc, direction)
     if location:
         tags.update(location_tags(location))
@@ -453,7 +452,7 @@ def clear_gps(path: str, backup: bool = True, sidecar: bool = False) -> WriteRes
 
 def shift_dates(path: str, seconds: int, backup: bool = True, sidecar: bool = False) -> WriteResult:
     if seconds == 0:
-        return WriteResult(path, True, "Aucun décalage")
+        return WriteResult(path, True, _("No shift"))
     sign = "+" if seconds > 0 else "-"
     s = abs(int(seconds))
     days, rem = divmod(s, 86400)

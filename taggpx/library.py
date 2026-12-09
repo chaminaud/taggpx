@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from . import exif
+from .i18n import _
 from .system import default_pictures_dirs, roots
 
 RAW_EXT = {
@@ -38,7 +39,7 @@ def default_dir() -> str:
 def browse(directory: str) -> dict:
     d = Path(directory).expanduser().resolve()
     if not d.is_dir():
-        raise FileNotFoundError(f"Dossier introuvable : {d}")
+        raise FileNotFoundError(_("Folder not found: {path}", path=d))
     subdirs, files = [], []
     with os.scandir(d) as it:
         for e in it:

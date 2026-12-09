@@ -1,4 +1,4 @@
-"""Différences entre systèmes (Linux, macOS, Windows)."""
+"""Différences entre systèmes (Linux, macOS, Windows) et ressources embarquées."""
 
 from __future__ import annotations
 
@@ -10,6 +10,31 @@ import sys
 from pathlib import Path
 
 IS_WINDOWS = sys.platform == "win32"
+FROZEN = getattr(sys, "frozen", False)
+
+
+def resource_dir() -> Path:
+    """Dossier des ressources (icône, ExifTool embarqué) : à côté du paquet,
+    ou dans le dossier d'extraction de PyInstaller."""
+    if FROZEN:
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+    return Path(__file__).resolve().parent
+
+
+def bundled_exiftool() -> list[str] | None:
+    """ExifTool embarqué dans l'AppImage / l'exécutable Windows, s'il y en a un.
+
+    Windows : exiftool/exiftool.exe (+ exiftool_files) ; Linux : exiftool/exiftool
+    (script Perl, lancé avec le perl du système)."""
+    base = resource_dir() / "exiftool"
+    if IS_WINDOWS:
+        exe = base / "exiftool.exe"
+        return [str(exe)] if exe.is_file() else None
+    script = base / "exiftool"
+    perl = shutil.which("perl")
+    if script.is_file() and perl:
+        return [perl, str(script)]
+    return None
 
 
 def find_exiftool() -> str | None:
@@ -43,6 +68,15 @@ def find_exiftool() -> str | None:
             if c.is_file():
                 return str(c)
     return None
+
+
+def exiftool_command() -> list[str] | None:
+    """Commande à lancer pour ExifTool : variable TAGGPX_EXIFTOOL, sinon version
+    embarquée, sinon celle du système."""
+    if os.environ.get("TAGGPX_EXIFTOOL"):
+        exe = find_exiftool()
+        return [exe] if exe else None
+    return bundled_exiftool() or ([exe] if (exe := find_exiftool()) else None)
 
 
 def popen_kwargs() -> dict:
