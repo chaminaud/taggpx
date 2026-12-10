@@ -101,8 +101,6 @@ The GitHub workflow `.github/workflows/build.yml` builds both on a `v*` tag and 
 
 ## License
 
-Copyright (C) 2026 Hervé Chaminaud
-
 taggpx is free software: you can redistribute it and/or modify it under the terms of the
 **GNU Lesser General Public License** as published by the Free Software Foundation, either version 3
 of the License, or (at your option) any later version. See [`COPYING.LESSER`](COPYING.LESSER)
