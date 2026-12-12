@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google-site-verification" content="Xhht6BabBmFdpjAdgoT-10lpBseNbI0AcKosZNI3CSQ" />
+<title>taggpx : éditeur EXIF et géotagging de photos pour Linux et Windows</title>
+<meta name="description" content="Application de bureau libre pour éditer les métadonnées photo (EXIF, XMP, IPTC) et géolocaliser ses photos depuis une trace GPX, la carte OpenStreetMap ou une autre photo.">
+<style>
+  :root { --fond:#fbfaf7; --texte:#22252b; --doux:#5d636e; --accent:#2f7d5b; --cadre:#e4e0d8; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fond:#16181d; --texte:#e8e6e1; --doux:#a3a8b2; --accent:#6cc49a; --cadre:#2c3038; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--fond); color:var(--texte);
+         font:17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:820px; margin:0 auto; padding:48px 20px 64px; }
+  h1 { font-size:2.4rem; margin:0; letter-spacing:-.01em; }
+  .accroche { font-size:1.2rem; color:var(--doux); margin:.2rem 0 1.5rem; }
+  h2 { font-size:1.2rem; margin:2.2rem 0 .6rem; }
+  a { color:var(--accent); }
+  .boutons { display:flex; flex-wrap:wrap; gap:12px; margin:1.5rem 0; }
+  .bouton { display:inline-block; padding:10px 18px; border-radius:8px; text-decoration:none;
+            border:1px solid var(--accent); font-weight:600; }
+  .bouton.plein { background:var(--accent); color:var(--fond); }
+  .capture { width:100%; height:auto; border-radius:10px; border:1px solid var(--cadre); margin:.5rem 0 1rem; }
+  ul { padding-left:1.2rem; }
+  li { margin:.25rem 0; }
+  table { border-collapse:collapse; width:100%; font-size:.95rem; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--cadre); vertical-align:top; }
+  code { font-size:.9em; background:var(--cadre); padding:1px 5px; border-radius:4px; }
+  .note { color:var(--doux); font-size:.95rem; }
+  footer { margin-top:3rem; font-size:.9rem; color:var(--doux); }
+</style>
+</head>
+<body>
+<main>
+  <h1>taggpx</h1>
+  <p class="accroche">Éditer les métadonnées de ses photos et les géolocaliser, sous Linux et Windows.</p>
+
+  <p>taggpx est une application de bureau libre pour modifier les métadonnées <strong>EXIF, XMP et IPTC</strong>
+  de vos photos et leur ajouter une position : depuis une <strong>trace GPX</strong>, un clic sur la
+  <strong>carte OpenStreetMap</strong>, ou une <strong>autre photo</strong> déjà géolocalisée.
+  Interface en français et en anglais.</p>
+
+  <div class="boutons">
+    <a class="bouton plein" href="https://github.com/chaminaud/taggpx/releases/latest">Télécharger la dernière version</a>
+    <a class="bouton" href="https://github.com/chaminaud/taggpx">Code source sur GitHub</a>
+  </div>
+
+  <img class="capture" src="screenshot-fr.png" width="1500" height="920"
+       alt="Fenêtre principale de taggpx : grille de photos, carte OpenStreetMap avec la position des photos, panneau de géotagging">
+
+  <h2>Ce qu'il fait</h2>
+  <ul>
+    <li><strong>Tous les formats gérés par ExifTool</strong> : JPEG, HEIC/HEIF, AVIF, PNG, TIFF, WebP,
+      RAW (CR2, CR3, NEF, ARW, DNG, ORF, RW2, RAF…), vidéos MP4/MOV.</li>
+    <li><strong>Géotagging depuis une trace GPX</strong>, par interpolation sur l'heure de prise de vue,
+      avec fuseau horaire et correction de l'horloge de l'appareil.</li>
+    <li><strong>Géotagging sur la carte</strong> : clic, recherche de lieu, ou miniatures glissées sur la carte ;
+      l'altitude du terrain est ajoutée automatiquement.</li>
+    <li><strong>Copie de position d'une photo à l'autre</strong> (position, localisation, direction),
+      par clic droit ou Ctrl+C / Ctrl+V.</li>
+    <li><strong>Localisation automatique</strong> (ville, région, pays, lieu) par géocodage inverse,
+      écrite en XMP et IPTC.</li>
+    <li><strong>Édition EXIF</strong> : titre, description, auteur, copyright, mots-clés, note, date ou
+      n'importe quel tag ; décalage des dates en lot ; recherche dans toutes les métadonnées.</li>
+    <li>Copie de sauvegarde de l'original en option, ou écriture dans un fichier <code>.xmp</code> à côté
+      des RAW.</li>
+  </ul>
+
+  <h2>Téléchargement</h2>
+  <p>Versions prêtes à l'emploi, avec Python, Qt et ExifTool inclus :</p>
+  <table>
+    <tr><th>Système</th><th>Fichier</th></tr>
+    <tr><td>Linux x86-64 (Ubuntu 22.04+, Debian 12+, Fedora 36+…)</td>
+        <td>AppImage : la rendre exécutable puis double-cliquer</td></tr>
+    <tr><td>Windows 10 / 11 (64 bits)</td>
+        <td>Exécutable portable : rien à installer</td></tr>
+  </table>
+  <p class="note">L'exécutable Windows n'est pas signé : au premier lancement, SmartScreen peut demander
+  confirmation (« Informations complémentaires → Exécuter quand même »).</p>
+
+  <h2>Documentation</h2>
+  <p><a href="https://github.com/chaminaud/taggpx/blob/main/README.fr.md">Français</a> ·
+     <a href="https://github.com/chaminaud/taggpx/blob/main/README.md">English</a></p>
+
+  <p class="note">La carte, la recherche de lieu, la localisation et l'altitude nécessitent Internet
+  (OpenStreetMap, Nominatim, OpenTopoData).</p>
+
+  <footer>taggpx · logiciel libre sous licence GNU LGPL v3 ou ultérieure · © 2026 Hervé Chaminaud</footer>
+</main>
+</body>
+</html>
