@@ -300,24 +300,25 @@ def read_gps_and_location(path: str) -> dict:
     if sc.exists():
         files.append(str(sc))
     data = ET.json("-n", "-G1", "-a", *tags, *files)
-    merged: dict = {}
-    for d in data:
-        for k, v in d.items():
-            merged.setdefault(k, v)
-    lat = _num(merged.get("Composite:GPSLatitude", merged.get("XMP-exif:GPSLatitude")))
-    lon = _num(merged.get("Composite:GPSLongitude", merged.get("XMP-exif:GPSLongitude")))
-    alt = _num(merged.get("Composite:GPSAltitude", merged.get("XMP-exif:GPSAltitude")))
+    position = {"lat": None, "lon": None, "alt": None}
     direction = None
-    for k, v in merged.items():
-        if k.endswith(":GPSImgDirection"):
-            direction = _num(v)
     location = {}
-    for key, names in LOCATION_READ.items():
-        for n in names:
-            if merged.get(n):
-                location[key] = str(merged[n])
-                break
-    return {"lat": lat, "lon": lon, "alt": alt, "direction": direction, "location": location}
+    # Comme dans library.entries, le sidecar complète ou remplace les champs
+    # de la photo. Résoudre les tags Composite/XMP séparément pour chaque fichier.
+    for d in data:
+        summary = _summary(d)
+        for key in position:
+            if summary[key] is not None:
+                position[key] = summary[key]
+        for k, v in d.items():
+            if k.endswith(":GPSImgDirection") and (value := _num(v)) is not None:
+                direction = value
+        for key, names in LOCATION_READ.items():
+            for n in names:
+                if d.get(n):
+                    location[key] = str(d[n])
+                    break
+    return {**position, "direction": direction, "location": location}
 
 
 # ---------------------------------------------------------------- écriture
